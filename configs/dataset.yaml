@@ -1,0 +1,9 @@
+path: P:\AI-Smart-Surveillance\datasets\youtube_gdd
+train: images\train
+val: images\val
+test: images\test
+
+# Classes
+names:
+  0: person
+  1: gun
