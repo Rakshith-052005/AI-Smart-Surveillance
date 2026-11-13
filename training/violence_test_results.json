@@ -1,0 +1,338 @@
+{
+  "dataset": "Surveillance Camera Fight Dataset",
+  "total_test_videos": 46,
+  "test_accuracy": 69.57,
+  "test_precision": 65.52,
+  "test_recall": 82.61,
+  "test_f1": 73.08,
+  "confusion_matrix": {
+    "true_positive_fight": 19,
+    "false_positive_fight": 10,
+    "true_negative_nofight": 13,
+    "false_negative_nofight": 4
+  },
+  "per_video_results": [
+    {
+      "video": "fi002.mp4",
+      "true_label": "Fight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.067,
+      "correct": false
+    },
+    {
+      "video": "fi072.mp4",
+      "true_label": "Fight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.3262,
+      "correct": false
+    },
+    {
+      "video": "fi115.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7533,
+      "correct": true
+    },
+    {
+      "video": "fi057.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.8143,
+      "correct": true
+    },
+    {
+      "video": "fi108.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.8456,
+      "correct": true
+    },
+    {
+      "video": "fi051.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7041,
+      "correct": true
+    },
+    {
+      "video": "fi149.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7434,
+      "correct": true
+    },
+    {
+      "video": "fi130.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7488,
+      "correct": true
+    },
+    {
+      "video": "fi060.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.8044,
+      "correct": true
+    },
+    {
+      "video": "fi056.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.8544,
+      "correct": true
+    },
+    {
+      "video": "fi024.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7828,
+      "correct": true
+    },
+    {
+      "video": "fi008.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7819,
+      "correct": true
+    },
+    {
+      "video": "fi009.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.8336,
+      "correct": true
+    },
+    {
+      "video": "fi109.mp4",
+      "true_label": "Fight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.2382,
+      "correct": false
+    },
+    {
+      "video": "fi023.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7736,
+      "correct": true
+    },
+    {
+      "video": "fi140.mp4",
+      "true_label": "Fight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.4469,
+      "correct": false
+    },
+    {
+      "video": "fi027.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7751,
+      "correct": true
+    },
+    {
+      "video": "fi036.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7528,
+      "correct": true
+    },
+    {
+      "video": "fi058.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7921,
+      "correct": true
+    },
+    {
+      "video": "fi063.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.5718,
+      "correct": true
+    },
+    {
+      "video": "fi071.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.6744,
+      "correct": true
+    },
+    {
+      "video": "fi007.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.787,
+      "correct": true
+    },
+    {
+      "video": "fi029.mp4",
+      "true_label": "Fight",
+      "pred_label": "Fight",
+      "violence_prob": 0.845,
+      "correct": true
+    },
+    {
+      "video": "nofi144.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.4292,
+      "correct": true
+    },
+    {
+      "video": "nofi015.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.8336,
+      "correct": false
+    },
+    {
+      "video": "nofi062.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.267,
+      "correct": true
+    },
+    {
+      "video": "nofi079.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.033,
+      "correct": true
+    },
+    {
+      "video": "nofi093.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.0636,
+      "correct": true
+    },
+    {
+      "video": "nofi029.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7373,
+      "correct": false
+    },
+    {
+      "video": "nofi005.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.5346,
+      "correct": false
+    },
+    {
+      "video": "nofi126.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.6916,
+      "correct": false
+    },
+    {
+      "video": "nofi083.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.0448,
+      "correct": true
+    },
+    {
+      "video": "nofi001.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.5901,
+      "correct": false
+    },
+    {
+      "video": "nofi136.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.5598,
+      "correct": false
+    },
+    {
+      "video": "nofi139.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.7011,
+      "correct": false
+    },
+    {
+      "video": "nofi042.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.1213,
+      "correct": true
+    },
+    {
+      "video": "nofi096.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.0789,
+      "correct": true
+    },
+    {
+      "video": "nofi040.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.6668,
+      "correct": false
+    },
+    {
+      "video": "nofi051.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.0887,
+      "correct": true
+    },
+    {
+      "video": "nofi147.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.6668,
+      "correct": false
+    },
+    {
+      "video": "nofi077.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.0333,
+      "correct": true
+    },
+    {
+      "video": "nofi028.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.2339,
+      "correct": true
+    },
+    {
+      "video": "nofi130.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.1523,
+      "correct": true
+    },
+    {
+      "video": "nofi046.mp4",
+      "true_label": "NoFight",
+      "pred_label": "Fight",
+      "violence_prob": 0.6126,
+      "correct": false
+    },
+    {
+      "video": "nofi129.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.0302,
+      "correct": true
+    },
+    {
+      "video": "nofi068.mp4",
+      "true_label": "NoFight",
+      "pred_label": "NoFight",
+      "violence_prob": 0.0451,
+      "correct": true
+    }
+  ]
+}

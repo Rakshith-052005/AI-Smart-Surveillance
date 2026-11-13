@@ -1,20 +1,37 @@
+import os
+import sys
 import cv2
 import math
 import argparse
+from pathlib import Path
 import numpy as np
 from ultralytics import YOLO
 import torch
 
+# Ensure project root is in sys.path
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from modules.alert_system import AlertSystem
+
 def parse_args():
     parser = argparse.ArgumentParser(description="Contextual Threat Validation using Pose-Gated Weapon Detection.")
     parser.add_argument('--source', type=str, default='0', help='Video source: 0 for webcam, or path to video file.')
-    parser.add_argument('--weapon-weights', type=str, default=r'P:\AI-Smart-Surveillance\training\yolov10n_youtube_gdd_50\weights\best.pt', help='Path to weapon detection weights.')
+    
+    # Priority: 100-epoch model -> 50-epoch fallback
+    weights_100 = str(PROJECT_ROOT / "training" / "yolov10n_youtube_gdd_100" / "weights" / "best.pt")
+    weights_50 = str(PROJECT_ROOT / "training" / "yolov10n_youtube_gdd_50" / "weights" / "best.pt")
+    default_weights = weights_100 if os.path.exists(weights_100) else weights_50
+    
+    parser.add_argument('--weapon-weights', type=str, default=default_weights, help='Path to weapon detection weights.')
     parser.add_argument('--pose-weights', type=str, default='yolov8n-pose.pt', help='Path to pose estimation weights.')
     parser.add_argument('--conf', type=float, default=0.5, help='Confidence threshold for weapon detection.')
     parser.add_argument('--pose-conf', type=float, default=0.5, help='Confidence threshold for pose detection.')
     parser.add_argument('--threshold', type=float, default=0.35, help='Normalized distance threshold for weapon holding.')
     parser.add_argument('--confirm-frames', type=int, default=5, help='Number of consecutive frames for confirmed threat.')
     parser.add_argument('--test-frames', type=int, default=0, help='Number of frames to process before exiting automatically (0 = infinite).')
+    parser.add_argument('--no-alerts', action='store_true', help='Disable automated alert snapshots, logging and sounds.')
     return parser.parse_args()
 
 def calculate_hand_weapon_distance(wrist_kp, weapon_center):
@@ -113,6 +130,7 @@ def main():
         return
         
     consecutive_held_frames = 0
+    alert_system = None if args.no_alerts else AlertSystem(base_dir=str(PROJECT_ROOT / "alerts"))
     
     cv2.namedWindow("Pose-Gated Weapon Detection", cv2.WINDOW_NORMAL)
     
@@ -230,6 +248,18 @@ def main():
         # Draw Confirmed Threat Alert
         if confirmed_threat:
             cv2.putText(draw_frame, "CONFIRMED THREAT", (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 255), 3)
+            if alert_system is not None:
+                norm_d = float(threats[0]['norm_dist']) if threats and threats[0]['norm_dist'] != -1 else 0.0
+                alert_system.trigger_alert(
+                    threat_type="WEAPON_HELD_CONFIRMED",
+                    frame=draw_frame,
+                    confidence=max(0.5, 1.0 - norm_d),
+                    details={
+                        "threat_status": "WEAPON HELD",
+                        "norm_distance": round(norm_d, 3),
+                        "consecutive_frames": consecutive_held_frames
+                    }
+                )
             
         # Draw FPS
         cv2.putText(draw_frame, f"FPS: {fps:.1f}", (20, frame.shape[0] - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)

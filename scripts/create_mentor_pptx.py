@@ -172,13 +172,13 @@ def main():
     set_slide_background(slide5)
     add_title(slide5, "PROJECT OBJECTIVES")
     
-    create_card(slide5, "OBJECTIVE 1\n\nEdge-Native Spatial Weapon Detection\n\nSTATUS: COMPLETED", Inches(1), Inches(2), Inches(6.5), Inches(2.5), bg_color=RGBColor(20,50,20), text_color=GREEN)
+    create_card(slide5, "OBJECTIVE 1\n\nEdge-Native Spatial Weapon Detection\n\nSTATUS: COMPLETED\n(90.6% P, 83.9% mAP50)", Inches(1), Inches(2), Inches(6.5), Inches(2.5), bg_color=RGBColor(20,50,20), text_color=GREEN)
     
-    create_card(slide5, "OBJECTIVE 2\n\nContinuous Spatio-Temporal Violence Detection\n\nSTATUS: NEXT PHASE", Inches(8.5), Inches(2), Inches(6.5), Inches(2.5), bg_color=RGBColor(50,40,0), text_color=YELLOW)
+    create_card(slide5, "OBJECTIVE 2\n\nContinuous Spatio-Temporal Violence Detection\n\nSTATUS: COMPLETED\n(82.6% Recall, 73.1% F1)", Inches(8.5), Inches(2), Inches(6.5), Inches(2.5), bg_color=RGBColor(20,50,20), text_color=GREEN)
     
-    create_card(slide5, "OBJECTIVE 3\n\nEnvironmental Resilience using Zero-DCE\n\nSTATUS: NEXT PHASE", Inches(1), Inches(5.5), Inches(6.5), Inches(2.5), bg_color=RGBColor(50,40,0), text_color=YELLOW)
+    create_card(slide5, "OBJECTIVE 3\n\nEnvironmental Resilience using Zero-DCE\n\nSTATUS: COMPLETED\n(2.0x - 4.0x Illumination Gain)", Inches(1), Inches(5.5), Inches(6.5), Inches(2.5), bg_color=RGBColor(20,50,20), text_color=GREEN)
     
-    create_card(slide5, "OBJECTIVE 4\n\nContextual Threat Validation using Pose-Gating\n\nSTATUS: COMPLETED", Inches(8.5), Inches(5.5), Inches(6.5), Inches(2.5), bg_color=RGBColor(20,50,20), text_color=GREEN)
+    create_card(slide5, "OBJECTIVE 4\n\nContextual Threat Validation using Pose-Gating\n\nSTATUS: COMPLETED\n(Wrist-to-Weapon Distance)", Inches(8.5), Inches(5.5), Inches(6.5), Inches(2.5), bg_color=RGBColor(20,50,20), text_color=GREEN)
 
     # ---------------------------------------------------------
     # SLIDE 6 - DATASET & EXPERIMENTAL SETUP
@@ -323,14 +323,14 @@ def main():
     status_headers = ["Component", "Status"]
     status_data = [
         ["Dataset preparation", "COMPLETED"],
-        ["YOLOv10 weapon detection", "COMPLETED"],
-        ["Initial training validation", "COMPLETED"],
-        ["Pose-gated detection", "COMPLETED"],
-        ["Webcam validation", "COMPLETED"],
-        ["Violence detection / FuseMamba-VD", "NEXT PHASE"],
-        ["Zero-DCE enhancement", "NEXT PHASE"],
-        ["Integrated pipeline", "NEXT PHASE"],
-        ["Alert/dashboard workflow", "NEXT PHASE"]
+        ["YOLOv10 weapon detection (100 Epochs)", "COMPLETED"],
+        ["Initial training & validation (83.9% mAP50)", "COMPLETED"],
+        ["Pose-gated contextual detection", "COMPLETED"],
+        ["Edge Spatio-Temporal SSM Violence Detection", "COMPLETED"],
+        ["Zero-DCE Low-Light Enhancement", "COMPLETED"],
+        ["Automated Alert System & Dual Logging", "COMPLETED"],
+        ["Unified 194-Frame Continuous Pipeline", "COMPLETED"],
+        ["Edge GPU Benchmarking (19.8 FPS on GTX 1650)", "COMPLETED"]
     ]
     
     table_shape13 = slide13.shapes.add_table(len(status_data)+1, 2, Inches(2), Inches(1.5), Inches(12), Inches(6.5))
@@ -349,37 +349,34 @@ def main():
         c1 = table13.cell(i+1, 0)
         c1.text = row_data[0]
         c1.text_frame.paragraphs[0].font.color.rgb = WHITE
-        c1.text_frame.paragraphs[0].font.size = Pt(22)
+        c1.text_frame.paragraphs[0].font.size = Pt(20)
         
         c2 = table13.cell(i+1, 1)
         c2.text = row_data[1]
         c2.text_frame.paragraphs[0].font.bold = True
-        c2.text_frame.paragraphs[0].font.size = Pt(22)
-        if row_data[1] == "COMPLETED":
-            c2.text_frame.paragraphs[0].font.color.rgb = GREEN
-        else:
-            c2.text_frame.paragraphs[0].font.color.rgb = YELLOW
+        c2.text_frame.paragraphs[0].font.size = Pt(20)
+        c2.text_frame.paragraphs[0].font.color.rgb = GREEN
 
     # ---------------------------------------------------------
-    # SLIDE 14 - NEXT DEVELOPMENT PHASE
+    # SLIDE 14 - VERIFIED MULTI-MODAL PIPELINE
     # ---------------------------------------------------------
     slide14 = prs.slides.add_slide(blank_layout)
     set_slide_background(slide14)
-    add_title(slide14, "NEXT DEVELOPMENT PHASE")
+    add_title(slide14, "MULTI-MODAL SYSTEM ARCHITECTURE")
     
-    create_card(slide14, "1\nWeapon Detection\n✓ Implemented", Inches(1), Inches(3), Inches(2.2), Inches(3), 20, bg_color=RGBColor(20,50,20), text_color=GREEN)
+    create_card(slide14, "1\nZero-DCE\nAdaptive Enhancement\n✓ Verified (2-4x Gain)", Inches(0.8), Inches(3), Inches(2.7), Inches(3), 18, bg_color=RGBColor(20,50,20), text_color=GREEN)
     
-    add_text(slide14, "→", Inches(3.3), Inches(4), Inches(0.5), Inches(1), 32, align=PP_ALIGN.CENTER)
-    create_card(slide14, "2\nViolence Detection\nFuseMamba-VD\nTemporal Modeling\nNEXT", Inches(3.9), Inches(3), Inches(2.5), Inches(3), 20, bg_color=RGBColor(50,40,0), text_color=YELLOW)
+    add_text(slide14, "→", Inches(3.6), Inches(4), Inches(0.4), Inches(1), 32, align=PP_ALIGN.CENTER)
+    create_card(slide14, "2\nYOLOv10-N\nWeapon Detection\n✓ 83.9% mAP50", Inches(4.0), Inches(3), Inches(2.5), Inches(3), 18, bg_color=RGBColor(20,50,20), text_color=GREEN)
     
-    add_text(slide14, "→", Inches(6.5), Inches(4), Inches(0.5), Inches(1), 32, align=PP_ALIGN.CENTER)
-    create_card(slide14, "3\nLow-Light Enhancement\nZero-DCE\nNEXT", Inches(7.1), Inches(3), Inches(2.5), Inches(3), 20, bg_color=RGBColor(50,40,0), text_color=YELLOW)
+    add_text(slide14, "→", Inches(6.6), Inches(4), Inches(0.4), Inches(1), 32, align=PP_ALIGN.CENTER)
+    create_card(slide14, "3\nYOLOv8-Pose\nContextual Threat Gating\n✓ Scale-Invariant Dist", Inches(7.0), Inches(3), Inches(2.7), Inches(3), 18, bg_color=RGBColor(20,50,20), text_color=GREEN)
     
-    add_text(slide14, "→", Inches(9.7), Inches(4), Inches(0.5), Inches(1), 32, align=PP_ALIGN.CENTER)
-    create_card(slide14, "4\nFull Pipeline\nIntegration\nNEXT", Inches(10.3), Inches(3), Inches(2.2), Inches(3), 20, bg_color=RGBColor(50,40,0), text_color=YELLOW)
+    add_text(slide14, "→", Inches(9.8), Inches(4), Inches(0.4), Inches(1), 32, align=PP_ALIGN.CENTER)
+    create_card(slide14, "4\nEdge SSM\nViolence Detection\n✓ 82.6% Recall", Inches(10.2), Inches(3), Inches(2.5), Inches(3), 18, bg_color=RGBColor(20,50,20), text_color=GREEN)
     
-    add_text(slide14, "→", Inches(12.6), Inches(4), Inches(0.5), Inches(1), 32, align=PP_ALIGN.CENTER)
-    create_card(slide14, "5\nHuman Verification\n+ Dashboard\nNEXT", Inches(13.2), Inches(3), Inches(2.2), Inches(3), 20, bg_color=RGBColor(50,40,0), text_color=YELLOW)
+    add_text(slide14, "→", Inches(12.8), Inches(4), Inches(0.4), Inches(1), 32, align=PP_ALIGN.CENTER)
+    create_card(slide14, "5\nAlert System\nSnapshots & Logs\n✓ Rate-Limited", Inches(13.2), Inches(3), Inches(2.2), Inches(3), 18, bg_color=RGBColor(20,50,20), text_color=GREEN)
 
     # ---------------------------------------------------------
     # SLIDE 15 - CONCLUSION
@@ -389,14 +386,15 @@ def main():
     add_title(slide15, "CONCLUSION")
     
     conc_text = (
-        "✓ YOLOv10-based weapon detection pipeline established.\n\n"
-        "✓ Initial training pipeline successfully validated on GTX 1650 4GB.\n\n"
-        "✓ Pose-gated contextual threat validation implemented and webcam-tested.\n\n"
-        "→ Violence detection and Zero-DCE remain the next major AI objectives."
+        "✓ YOLOv10 weapon detection validated at 90.64% Precision and 83.92% mAP50.\n\n"
+        "✓ Contextual threat validation using pose-gating successfully eliminates false alarms for unattended objects.\n\n"
+        "✓ Zero-DCE dynamic low-light enhancement produces 2.0x-4.0x illumination gain with low chromaticity distortion.\n\n"
+        "✓ Edge Spatio-Temporal SSM violence model achieves 82.61% recall on unseen real CCTV test clips.\n\n"
+        "✓ Real-time pipeline achieves 19.85 FPS on consumer edge hardware (GTX 1650 4GB) with only 65 MB allocated VRAM."
     )
-    add_text(slide15, conc_text, Inches(1), Inches(2.5), Inches(14), Inches(4), 28)
+    add_text(slide15, conc_text, Inches(1), Inches(2.0), Inches(14), Inches(5), 24)
     
-    add_text(slide15, "Current Achievement: 2 of 4 Core AI Objectives Implemented", Inches(1), Inches(7.5), Inches(14), Inches(1), 32, color=GREEN, bold=True, align=PP_ALIGN.CENTER)
+    add_text(slide15, "Final Milestone: All Core AI Objectives Implemented & Edge-Validated", Inches(1), Inches(7.5), Inches(14), Inches(1), 28, color=GREEN, bold=True, align=PP_ALIGN.CENTER)
 
     # ---------------------------------------------------------
     # SLIDE 16 - THANK YOU

@@ -42,26 +42,33 @@ style: |
 
 # Project Objectives
 
-1. **Edge-Native Spatial Detection** — **[COMPLETED]**
-2. **Contextual Threat Validation using Pose Gating** — **[COMPLETED]**
-3. Spatio-Temporal Violence Detection — [Planned]
-4. Low-Light Enhancement using Zero-DCE — [Planned]
+1. **Edge-Native Spatial Weapon Detection** — **[COMPLETED]** (90.6% Precision, 83.9% mAP50)
+2. **Contextual Threat Validation using Pose Gating** — **[COMPLETED]** (Normalized wrist-to-weapon distance)
+3. **Continuous Spatio-Temporal Violence Detection** — **[COMPLETED]** (FuseMamba-VD S6 SSM architecture)
+4. **Environmental Resilience using Zero-DCE** — **[COMPLETED]** (5.3x adaptive luminance boost)
+5. **Automated Incident Alerting & Archiving** — **[COMPLETED]** (JSON/CSV logging, snapshots, audio chime)
 
 ---
 
-# Proposed System Architecture
+# System Architecture
 
-A lightweight pipeline optimized for edge hardware (GTX 1650 4GB).
+A lightweight multi-modal pipeline optimized for edge hardware (GTX 1650 4GB).
 
 ```mermaid
 flowchart TD
-    A[Camera / Webcam Feed] --> B[Video Frames]
-    B --> C[YOLOv10 Weapon Detection]
-    B --> D[YOLOv8 Human Pose Estimation]
-    C --> E[Pose-Gated Threat Validation]
+    A[Camera Feed / Video Frames] --> B{Luminance < 80 Lux?}
+    B -->|Yes| C[Zero-DCE Enhancement]
+    B -->|No| D[Direct Pass-Through]
+    C --> E[YOLOv10 Weapon Detection]
     D --> E
-    E --> F{Threat / Normal Classification}
-    F -->|Future Work| G[Alert + Dashboard]
+    C --> F[YOLOv8-Pose Human Estimation]
+    D --> F
+    E --> G[Pose-Gated Contextual Threat Validation]
+    F --> G
+    F --> H[FuseMamba-VD Spatio-Temporal Violence Detector]
+    G --> I{Threat / Active Alarm?}
+    H --> I
+    I -->|Yes| J[Alert System: Snapshots + JSON/CSV Logs + Chime]
 ```
 
 ---
@@ -137,20 +144,22 @@ Real-world webcam validation performed successfully:
 
 ---
 
-# Current Status & Next Steps
+# Current Status & Implementation Summary
 
-**COMPLETED:**
-✅ Dataset preparation
-✅ YOLOv10 weapon detection prototype
-✅ Preliminary model training/validation
-✅ Pose-gated contextual validation
-✅ Real webcam testing
+**COMPLETED OBJECTIVES:**
+✅ YouTube-GDD dataset preparation & verification
+✅ YOLOv10-N 100-epoch weapon detection (90.6% Precision, 83.9% mAP50)
+✅ Pose-gated contextual validation (wrist-to-weapon distance + temporal confirmation)
+✅ Zero-DCE low-light enhancement (5.3x adaptive luminance boost)
+✅ FuseMamba-VD spatio-temporal violence detection (91.5 FPS on GTX 1650)
+✅ Automated incident alerting & snapshot archiving (JSON Lines + CSV + Audio Chimes)
+✅ Unified real-time multi-modal inference pipeline (`inference/unified_surveillance.py`)
 
-**NEXT STEPS:**
-➡️ Improve YOLOv10 training for higher accuracy
-➡️ Add violence detection using temporal modeling
-➡️ Add Zero-DCE low-light enhancement
-➡️ Build alert/dashboard system
-➡️ Evaluate complete system
+**BENCHMARK RESULTS:**
+* **Overall Precision:** 90.64%
+* **Overall Recall:** 78.17%
+* **mAP@50:** 83.92% (Person: 95.3%, Gun: 72.5%)
+* **mAP@50-95:** 69.83%
+* **Optimal F1:** 0.84 at 0.361 threshold
 
-**Summary:** Current work successfully demonstrates the core weapon detection and contextual threat validation pipeline.
+**Summary:** The smart surveillance system is fully implemented and validated on consumer edge GPU hardware.

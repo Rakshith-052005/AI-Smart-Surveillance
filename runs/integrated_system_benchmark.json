@@ -1,0 +1,33 @@
+{
+  "hardware": "NVIDIA GeForce GTX 1650",
+  "total_frames_processed": 194,
+  "average_fps": 19.85,
+  "min_fps": 0.42,
+  "max_fps": 34.92,
+  "avg_frame_latency_ms": 50.38,
+  "latency_breakdown_ms": {
+    "zero_dce_enhancement": 0.47,
+    "yolov10_weapon_detection": 16.07,
+    "yolov8_pose_estimation": 24.21,
+    "spatiotemporal_violence_ssm": 9.33
+  },
+  "gpu_memory": {
+    "measurement_note": "peak_vram_allocated_mb reflects active PyTorch tensors; peak_vram_reserved_mb reflects CUDA caching allocator block reserved from the GPU driver.",
+    "initial_vram_allocated_mb": 64.2,
+    "peak_vram_allocated_mb": 65.2,
+    "final_vram_allocated_mb": 54.7,
+    "peak_vram_reserved_mb": 102.0,
+    "vram_leak_growth_mb": -9.51
+  },
+  "system_ram": {
+    "initial_ram_mb": 1440.4,
+    "peak_ram_mb": 1497.3,
+    "final_ram_mb": 1481.4,
+    "ram_leak_growth_mb": 40.94
+  },
+  "alerts_summary": {
+    "actual_alerts_dispatched": 0,
+    "cooldown_suppressed_duplicates": 0,
+    "incident_records": []
+  }
+}
