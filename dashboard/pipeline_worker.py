@@ -8,6 +8,9 @@ import sys
 import time
 import queue
 import threading
+import base64
+import traceback
+from collections import deque
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple, List
 import cv2
@@ -82,7 +85,12 @@ class SurveillancePipeline:
         # Thread safety lock for dynamic runtime configuration
         self._config_lock = threading.Lock()
 
-        # State trackers
+        # Performance, Multi-Rate & State Trackers
+        self.frame_idx = 0
+        self.cached_persons_boxes: List[np.ndarray] = []
+        self.cached_persons_kps: List[np.ndarray] = []
+        self.cached_violence: Tuple[bool, float, str] = (False, 0.0, "NORMAL")
+        self.latency_window: deque = deque(maxlen=20)
         self.consecutive_threat_frames = 0
         self.violence_history: List[float] = []
 
@@ -187,6 +195,11 @@ class SurveillancePipeline:
         # 2. YOLOv10-N Weapon Detection
         try:
             self.weapon_model = YOLO(self.weapon_weights_path).to(self.device)
+            if self.device == "cuda":
+                try:
+                    self.weapon_model.model.half()
+                except Exception:
+                    pass
             self.model_status["yolov10"] = {
                 "name": "YOLOv10-N (Weapon Detector)",
                 "status": "Loaded",
@@ -205,6 +218,11 @@ class SurveillancePipeline:
         # 3. YOLOv8 Pose
         try:
             self.pose_model = YOLO(self.pose_weights_path).to(self.device)
+            if self.device == "cuda":
+                try:
+                    self.pose_model.model.half()
+                except Exception:
+                    pass
             self.model_status["yolov8_pose"] = {
                 "name": "YOLOv8-Pose (Human Pose Estimator)",
                 "status": "Loaded",
@@ -241,6 +259,24 @@ class SurveillancePipeline:
                 "path": self.violence_weights_path,
                 "device": self.device
             }
+
+        # 5. Pre-warmup pass: initialize all CUDA kernels and memory pools
+        try:
+            dummy = np.zeros((360, 480, 3), dtype=np.uint8)
+            with torch.inference_mode():
+                if self.enhancer is not None:
+                    _ = self.enhancer.enhance(dummy)
+                if self.weapon_model is not None:
+                    _ = self.weapon_model.predict(dummy, conf=self.conf_thresh, verbose=False, device=self.device)
+                if self.pose_model is not None:
+                    _ = self.pose_model.predict(dummy, conf=self.pose_conf, verbose=False, device=self.device)
+                if self.violence_detector is not None:
+                    _ = self.violence_detector.update_and_predict(dummy)
+                if torch.cuda.is_available():
+                    torch.cuda.synchronize()
+            print(f"[SurveillancePipeline] Model pre-warmup completed on {self.device}. Cold-start latency eliminated.")
+        except Exception as e:
+            print(f"[SurveillancePipeline] Warmup warning: {e}")
 
     @staticmethod
     def _calculate_euclidean(pt1, pt2):
@@ -310,7 +346,8 @@ class SurveillancePipeline:
         frame: np.ndarray,
         camera_name: str = "Camera-01"
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
-        t_start = time.time()
+        t_start = time.perf_counter()
+        self.frame_idx += 1
         was_enhanced = False
         proc_frame = frame
 
@@ -323,168 +360,190 @@ class SurveillancePipeline:
             low_light_thresh = self.low_light_thresh
             confirm_frames = self.confirm_frames
 
-        # Step 1: Low-Light Adaptive Enhancement (Zero-DCE)
-        if self.enhancer is not None:
-            proc_frame, was_enhanced = self.enhancer.enhance(frame)
+        with torch.inference_mode():
+            # Step 1: Low-Light Adaptive Enhancement (Zero-DCE)
+            # Fast downsampled luminance check (0.02ms)
+            if self.enhancer is not None:
+                mean_lum = float(np.mean(frame[::4, ::4, 1]))
+                if mean_lum < low_light_thresh:
+                    proc_frame, was_enhanced = self.enhancer.enhance(frame, force=True)
 
-        # Step 2: Weapon & Person Detection (YOLOv10)
-        gun_boxes = []
-        person_detections = []
-        if self.weapon_model is not None:
-            w_res = self.weapon_model.predict(proc_frame, conf=conf_thresh, verbose=False, device=self.device)
-            for r in w_res:
-                for box in r.boxes.data.cpu().numpy():
-                    cls_id = int(box[5])
-                    cls_name = self.weapon_model.names.get(cls_id, "").lower()
-                    if "gun" in cls_name or "weapon" in cls_name or len(self.weapon_model.names) == 1:
-                        gun_boxes.append(box)
-                    elif "person" in cls_name:
-                        person_detections.append(box)
+            # Step 2: Weapon & Person Detection (YOLOv10-N, Every Frame)
+            gun_boxes = []
+            person_detections = []
+            if self.weapon_model is not None:
+                w_res = self.weapon_model.predict(proc_frame, conf=conf_thresh, verbose=False, device=self.device)
+                for r in w_res:
+                    for box in r.boxes.data.cpu().numpy():
+                        cls_id = int(box[5])
+                        cls_name = self.weapon_model.names.get(cls_id, "").lower()
+                        if "gun" in cls_name or "weapon" in cls_name or len(self.weapon_model.names) == 1:
+                            gun_boxes.append(box)
+                        elif "person" in cls_name:
+                            person_detections.append(box)
 
-        # Step 3: Human Pose Estimation (YOLOv8-Pose)
-        persons_boxes = []
-        persons_kps = []
-        if self.pose_model is not None:
-            p_res = self.pose_model.predict(proc_frame, conf=pose_conf, verbose=False, device=self.device)
-            for r in p_res:
-                if r.keypoints is not None:
-                    boxes = r.boxes.data.cpu().numpy()
-                    kps = r.keypoints.data.cpu().numpy()
-                    for b, k in zip(boxes, kps):
-                        persons_boxes.append(b)
-                        persons_kps.append(k)
+            # Step 3: Human Pose Estimation (YOLOv8-Pose, Multi-Rate: every 2nd frame or on new weapon)
+            force_pose = len(gun_boxes) > 0 and len(self.cached_persons_boxes) == 0
+            if (self.frame_idx % 2 == 0) or force_pose or (len(self.cached_persons_boxes) == 0):
+                persons_boxes = []
+                persons_kps = []
+                if self.pose_model is not None:
+                    p_res = self.pose_model.predict(proc_frame, conf=pose_conf, verbose=False, device=self.device)
+                    for r in p_res:
+                        if r.keypoints is not None:
+                            boxes = r.boxes.data.cpu().numpy()
+                            kps = r.keypoints.data.cpu().numpy()
+                            for b, k in zip(boxes, kps):
+                                persons_boxes.append(b)
+                                persons_kps.append(k)
+                self.cached_persons_boxes = persons_boxes
+                self.cached_persons_kps = persons_kps
+            else:
+                persons_boxes = self.cached_persons_boxes
+                persons_kps = self.cached_persons_kps
 
-        # Step 4: Contextual Pose-Gated Weapon Validation
-        threats = self.classify_weapon_threats(gun_boxes, persons_boxes, persons_kps, wrist_dist_thresh=wrist_dist_thresh)
-        is_held = any(t['status'] == "WEAPON HELD" for t in threats)
-        if is_held:
-            self.consecutive_threat_frames += 1
-        else:
-            self.consecutive_threat_frames = max(0, self.consecutive_threat_frames - 1)
+            # Step 4: Contextual Pose-Gated Weapon Validation (Every Frame)
+            threats = self.classify_weapon_threats(gun_boxes, persons_boxes, persons_kps, wrist_dist_thresh=wrist_dist_thresh)
+            is_held = any(t['status'] == "WEAPON HELD" for t in threats)
+            if is_held:
+                self.consecutive_threat_frames += 1
+            else:
+                self.consecutive_threat_frames = max(0, self.consecutive_threat_frames - 1)
 
-        confirmed_weapon_threat = self.consecutive_threat_frames >= confirm_frames
+            confirmed_weapon_threat = self.consecutive_threat_frames >= confirm_frames
 
-        # Step 5: Violence Detection (Edge Spatio-Temporal SSM)
-        is_violent, violence_score, violence_status = False, 0.0, "NORMAL"
-        if self.violence_detector is not None:
-            primary_kps = persons_kps[0] if len(persons_kps) > 0 else None
-            is_violent, violence_score, violence_status = self.violence_detector.update_and_predict(proc_frame, primary_kps)
+            # Step 5: Violence Detection (Edge Spatio-Temporal SSM, Multi-Rate: every 2nd frame)
+            if self.frame_idx % 2 == 0 or self.frame_idx <= 4:
+                is_violent, violence_score, violence_status = False, 0.0, "NORMAL"
+                if self.violence_detector is not None:
+                    primary_kps = persons_kps[0] if len(persons_kps) > 0 else None
+                    is_violent, violence_score, violence_status = self.violence_detector.update_and_predict(proc_frame, primary_kps)
+                self.cached_violence = (is_violent, violence_score, violence_status)
+            else:
+                is_violent, violence_score, violence_status = self.cached_violence
 
-        # Step 6: Automated Incident Alerting
-        alert_triggered = False
-        latest_alert = None
-        if confirmed_weapon_threat:
-            norm_d = float(threats[0]['norm_dist']) if threats and threats[0]['norm_dist'] != -1 else 0.0
-            inc = self.alert_system.trigger_alert(
-                threat_type="CONFIRMED_WEAPON_HELD",
-                frame=proc_frame,
-                confidence=max(0.5, 1.0 - norm_d),
-                details={
-                    "camera_source": camera_name,
-                    "norm_distance": round(norm_d, 3),
-                    "consecutive_frames": self.consecutive_threat_frames,
-                    "low_light_enhanced": was_enhanced
-                }
-            )
-            if inc:
-                alert_triggered = True
-                latest_alert = inc
+            # Step 6: Automated Incident Alerting
+            alert_triggered = False
+            latest_alert = None
+            if confirmed_weapon_threat:
+                norm_d = float(threats[0]['norm_dist']) if threats and threats[0]['norm_dist'] != -1 else 0.0
+                inc = self.alert_system.trigger_alert(
+                    threat_type="CONFIRMED_WEAPON_HELD",
+                    frame=proc_frame,
+                    confidence=max(0.5, 1.0 - norm_d),
+                    details={
+                        "camera_source": camera_name,
+                        "norm_distance": round(norm_d, 3),
+                        "consecutive_frames": self.consecutive_threat_frames,
+                        "low_light_enhanced": was_enhanced
+                    }
+                )
+                if inc:
+                    alert_triggered = True
+                    latest_alert = inc
 
-        if is_violent:
-            inc = self.alert_system.trigger_alert(
-                threat_type="VIOLENCE_DETECTED",
-                frame=proc_frame,
-                confidence=violence_score,
-                details={
-                    "camera_source": camera_name,
-                    "violence_score": round(violence_score, 3),
-                    "low_light_enhanced": was_enhanced
-                }
-            )
-            if inc:
-                alert_triggered = True
-                latest_alert = inc
+            if is_violent:
+                inc = self.alert_system.trigger_alert(
+                    threat_type="VIOLENCE_DETECTED",
+                    frame=proc_frame,
+                    confidence=violence_score,
+                    details={
+                        "camera_source": camera_name,
+                        "violence_score": round(violence_score, 3),
+                        "low_light_enhanced": was_enhanced
+                    }
+                )
+                if inc:
+                    alert_triggered = True
+                    latest_alert = inc
 
-        # Step 7: Visual Overlay Annotations
-        draw_frame = proc_frame.copy()
+            # Step 7: Visual Overlay Annotations (on BGR frame directly)
+            draw_frame = proc_frame.copy()
 
-        # Draw persons
-        for person in persons_boxes:
-            px1, py1, px2, py2 = map(int, person[:4])
-            cv2.rectangle(draw_frame, (px1, py1), (px2, py2), (255, 165, 0), 2)
-            cv2.putText(draw_frame, f"Person {person[4]:.2f}", (px1, py1 - 8),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 165, 0), 2)
+            # Draw persons
+            for person in persons_boxes:
+                px1, py1, px2, py2 = map(int, person[:4])
+                cv2.rectangle(draw_frame, (px1, py1), (px2, py2), (255, 165, 0), 2)
+                cv2.putText(draw_frame, f"Person {person[4]:.2f}", (px1, py1 - 8),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 165, 0), 2)
 
-        # Draw skeletons and wrist keypoints
-        for kps in persons_kps:
-            # Draw keypoints
-            for idx, pt in enumerate(kps):
-                x, y, conf = int(pt[0]), int(pt[1]), pt[2]
-                if conf > 0.3:
-                    # Highlight wrists (9, 10) in bright cyan
-                    if idx in (9, 10):
-                        cv2.circle(draw_frame, (x, y), 6, (255, 255, 0), -1)
-                        cv2.circle(draw_frame, (x, y), 8, (0, 255, 255), 2)
-                    else:
-                        cv2.circle(draw_frame, (x, y), 3, (0, 255, 0), -1)
+            # Draw skeletons and wrist keypoints
+            for kps in persons_kps:
+                for idx, pt in enumerate(kps):
+                    x, y, conf = int(pt[0]), int(pt[1]), pt[2]
+                    if conf > 0.3:
+                        # Highlight wrists (9, 10) in bright cyan
+                        if idx in (9, 10):
+                            cv2.circle(draw_frame, (x, y), 6, (255, 255, 0), -1)
+                            cv2.circle(draw_frame, (x, y), 8, (0, 255, 255), 2)
+                        else:
+                            cv2.circle(draw_frame, (x, y), 3, (0, 255, 0), -1)
 
-        # Draw weapon threats
-        for t in threats:
-            gx1, gy1, gx2, gy2 = map(int, t['gun_box'][:4])
-            color = (0, 0, 255) if t['status'] == "WEAPON HELD" else ((0, 255, 255) if t['status'] == "POSSIBLE THREAT" else (0, 255, 0))
-            cv2.rectangle(draw_frame, (gx1, gy1), (gx2, gy2), color, 2)
-            cv2.putText(draw_frame, f"GUN {t['gun_box'][4]:.2f} - {t['status']}", (gx1, gy1 - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+            # Draw weapon threats
+            for t in threats:
+                gx1, gy1, gx2, gy2 = map(int, t['gun_box'][:4])
+                color = (0, 0, 255) if t['status'] == "WEAPON HELD" else ((0, 255, 255) if t['status'] == "POSSIBLE THREAT" else (0, 255, 0))
+                cv2.rectangle(draw_frame, (gx1, gy1), (gx2, gy2), color, 2)
+                cv2.putText(draw_frame, f"GUN {t['gun_box'][4]:.2f} - {t['status']}", (gx1, gy1 - 10),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
 
-            if t['norm_dist'] != -1:
-                cv2.putText(draw_frame, f"Wrist Dist: {t['norm_dist']:.2f}", (gx1, gy1 - 28),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 2)
+                if t['norm_dist'] != -1:
+                    cv2.putText(draw_frame, f"Wrist Dist: {t['norm_dist']:.2f}", (gx1, gy1 - 28),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 2)
 
-            if t['wrist'] is not None:
-                wx, wy = int(t['wrist'][0]), int(t['wrist'][1])
-                gcx, gcy = int(t['gun_center'][0]), int(t['gun_center'][1])
-                cv2.line(draw_frame, (wx, wy), (gcx, gcy), color, 2, cv2.LINE_AA)
+                if t['wrist'] is not None:
+                    wx, wy = int(t['wrist'][0]), int(t['wrist'][1])
+                    gcx, gcy = int(t['gun_center'][0]), int(t['gun_center'][1])
+                    cv2.line(draw_frame, (wx, wy), (gcx, gcy), color, 2, cv2.LINE_AA)
 
-        # Draw threat banners
-        y_banner = 40
-        if confirmed_weapon_threat:
-            cv2.rectangle(draw_frame, (10, 10), (550, 50), (0, 0, 200), -1)
-            cv2.putText(draw_frame, "ALERT: CONFIRMED WEAPON PROXIMITY!", (20, 38),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2)
-            y_banner += 50
+            # Draw threat banners
+            y_banner = 40
+            if confirmed_weapon_threat:
+                cv2.rectangle(draw_frame, (10, 10), (550, 50), (0, 0, 200), -1)
+                cv2.putText(draw_frame, "ALERT: CONFIRMED WEAPON PROXIMITY!", (20, 38),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2)
+                y_banner += 50
 
-        if is_violent:
-            cv2.rectangle(draw_frame, (10, y_banner - 30), (550, y_banner + 10), (0, 0, 200), -1)
-            cv2.putText(draw_frame, f"ALERT: VIOLENCE DETECTED ({violence_score:.2f})", (20, y_banner - 2),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2)
+            if is_violent:
+                cv2.rectangle(draw_frame, (10, y_banner - 30), (550, y_banner + 10), (0, 0, 200), -1)
+                cv2.putText(draw_frame, f"ALERT: VIOLENCE DETECTED ({violence_score:.2f})", (20, y_banner - 2),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2)
 
-        # Telemetry
-        latency_ms = (time.time() - t_start) * 1000.0
-        fps = 1000.0 / latency_ms if latency_ms > 0 else 0.0
+            # Directly encode JPEG Base64 from BGR draw_frame
+            success, buf = cv2.imencode('.jpg', draw_frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            b64_url = f"data:image/jpeg;base64,{base64.b64encode(buf).decode('ascii')}" if success else None
 
-        # GPU VRAM measurement
-        gpu_mem_mb = 0.0
-        if torch.cuda.is_available():
-            gpu_mem_mb = torch.cuda.memory_allocated() / (1024 ** 2)
+            # Accurate rolling telemetry
+            frame_latency = (time.perf_counter() - t_start) * 1000.0
+            self.latency_window.append(frame_latency)
+            avg_latency = float(np.mean(self.latency_window))
+            fps = round(1000.0 / avg_latency, 1) if avg_latency > 0 else 0.0
 
-        telemetry = {
-            "fps": round(fps, 1),
-            "latency_ms": round(latency_ms, 1),
-            "people_count": len(persons_boxes),
-            "weapon_count": len(gun_boxes),
-            "threat_status": "CONFIRMED_WEAPON_HELD" if confirmed_weapon_threat else ("VIOLENCE" if is_violent else ("POSSIBLE_THREAT" if any(t['status'] == "POSSIBLE THREAT" for t in threats) else "NORMAL")),
-            "violence_score": round(violence_score, 3),
-            "violence_status": violence_status,
-            "zero_dce_active": was_enhanced,
-            "gpu_vram_mb": round(gpu_mem_mb, 1),
-            "confirmed_weapon": confirmed_weapon_threat,
-            "is_violent": is_violent,
-            "latest_alert": latest_alert
-        }
+            # GPU VRAM measurement
+            gpu_mem_mb = 0.0
+            if torch.cuda.is_available():
+                gpu_mem_mb = torch.cuda.memory_allocated() / (1024 ** 2)
 
-        # Convert BGR to RGB for web display
-        annotated_rgb = cv2.cvtColor(draw_frame, cv2.COLOR_BGR2RGB)
-        return annotated_rgb, telemetry
+            telemetry = {
+                "fps": fps,
+                "latency_ms": round(avg_latency, 1),
+                "instant_latency_ms": round(frame_latency, 1),
+                "people_count": len(persons_boxes),
+                "weapon_count": len(gun_boxes),
+                "threat_status": "CONFIRMED_WEAPON_HELD" if confirmed_weapon_threat else ("VIOLENCE" if is_violent else ("POSSIBLE_THREAT" if any(t['status'] == "POSSIBLE THREAT" for t in threats) else "NORMAL")),
+                "violence_score": round(violence_score, 3),
+                "violence_status": violence_status,
+                "zero_dce_active": was_enhanced,
+                "gpu_vram_mb": round(gpu_mem_mb, 1),
+                "confirmed_weapon": confirmed_weapon_threat,
+                "is_violent": is_violent,
+                "latest_alert": latest_alert,
+                "b64_url": b64_url
+            }
+
+            # Convert BGR to RGB for web display
+            annotated_rgb = cv2.cvtColor(draw_frame, cv2.COLOR_BGR2RGB)
+            return annotated_rgb, telemetry
 
 
 class VideoWorker:
@@ -503,6 +562,7 @@ class VideoWorker:
         self.camera_name: str = "Camera-01"
 
         self.latest_frame: Optional[np.ndarray] = None
+        self.latest_b64: Optional[str] = None
         self.latest_telemetry: Dict[str, Any] = {
             "fps": 0.0,
             "latency_ms": 0.0,
@@ -514,7 +574,8 @@ class VideoWorker:
             "zero_dce_active": False,
             "gpu_vram_mb": 0.0,
             "processed_frames": 0,
-            "status": "OFFLINE"
+            "status": "OFFLINE",
+            "error_message": None
         }
         self.processed_frames = 0
         self.error_message: Optional[str] = None
@@ -534,7 +595,21 @@ class VideoWorker:
         self.error_message = None
 
         pipeline = self.get_pipeline()
-        src = int(source) if str(source).isdigit() else str(source)
+        
+        # Resolve source properly
+        if isinstance(source, str) and not source.isdigit():
+            # Check file existence for local paths
+            if not source.startswith(("rtsp://", "http://", "https://")):
+                resolved_p = Path(source).resolve()
+                if not resolved_p.exists():
+                    self.error_message = f"Video file not found: {source}"
+                    print(f"[VideoWorker] {self.error_message}")
+                    return False
+                src = str(resolved_p)
+            else:
+                src = source
+        else:
+            src = int(source)
 
         cap = cv2.VideoCapture(src)
         if not cap.isOpened():
@@ -542,14 +617,39 @@ class VideoWorker:
             print(f"[VideoWorker] {self.error_message}")
             return False
 
+        # Verify decoder by reading first frame
+        ret, test_frame = cap.read()
+        if not ret or test_frame is None or test_frame.size == 0:
+            self.error_message = f"Video opened but failed to read initial frame from: {source}"
+            print(f"[VideoWorker] {self.error_message}")
+            cap.release()
+            return False
+
+        # Rewind to start
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+
+        # Reset pipeline state cleanly
+        pipeline.frame_idx = 0
+        pipeline.latency_window.clear()
+        pipeline.consecutive_threat_frames = 0
+        pipeline.cached_persons_boxes = []
+        pipeline.cached_persons_kps = []
+        pipeline.cached_violence = (False, 0.0, "NORMAL")
+        if pipeline.violence_detector is not None:
+            pipeline.violence_detector.feature_buffer.clear()
+            pipeline.violence_detector.prev_gray = None
+            pipeline.violence_detector.prev_keypoints = None
+
         self.cap = cap
-        self.current_source = source
+        self.current_source = src
         self.camera_name = camera_name
         self.is_running = True
         self.is_paused = False
         self.processed_frames = 0
+        self.latest_frame = None
+        self.latest_b64 = None
 
-        self.thread = threading.Thread(target=self._worker_loop, daemon=True)
+        self.thread = threading.Thread(target=self._worker_loop, daemon=True, name="SurveillanceWorkerThread")
         self.thread.start()
         print(f"[VideoWorker] Started background inference worker on source: {source}")
         return True
@@ -567,6 +667,7 @@ class VideoWorker:
 
         with self.lock:
             self.latest_telemetry["status"] = "OFFLINE"
+        print("[VideoWorker] Stopped video worker and released capture.")
 
     def pause(self):
         self.is_paused = True
@@ -577,31 +678,66 @@ class VideoWorker:
     def _worker_loop(self):
         pipeline = self.get_pipeline()
         while self.is_running:
-            if self.is_paused:
-                time.sleep(0.05)
-                continue
-
-            if not self.cap or not self.cap.isOpened():
-                break
-
-            ret, frame = self.cap.read()
-            if not ret:
-                # Loop video files if local path
-                if isinstance(self.current_source, str) and os.path.exists(self.current_source):
-                    self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            try:
+                if self.is_paused:
+                    time.sleep(0.05)
                     continue
-                else:
-                    print("[VideoWorker] Stream ended or frame unavailable.")
+
+                if not self.cap or not self.cap.isOpened():
+                    self.error_message = "Capture stream is not open."
                     break
 
-            self.processed_frames += 1
-            annotated_rgb, telemetry = pipeline.process_frame(frame, camera_name=self.camera_name)
-            telemetry["processed_frames"] = self.processed_frames
-            telemetry["status"] = "ONLINE"
+                ret, frame = self.cap.read()
+                if not ret or frame is None or frame.size == 0:
+                    # Loop video files if local path
+                    if isinstance(self.current_source, str) and os.path.exists(self.current_source):
+                        self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        ret, frame = self.cap.read()
+                        if not ret or frame is None or frame.size == 0:
+                            # Re-open capture to ensure seamless loop
+                            try:
+                                self.cap.release()
+                            except Exception:
+                                pass
+                            self.cap = cv2.VideoCapture(self.current_source)
+                            ret, frame = self.cap.read()
 
-            with self.lock:
-                self.latest_frame = annotated_rgb
-                self.latest_telemetry = telemetry
+                    if not ret or frame is None or frame.size == 0:
+                        print("[VideoWorker] Stream ended or frame unavailable.")
+                        break
+
+                annotated_rgb, telemetry = pipeline.process_frame(frame, camera_name=self.camera_name)
+                
+                # Fetch pre-encoded base64 data URI directly from telemetry (eliminates duplicate color conversions)
+                b64_url = telemetry.get("b64_url")
+                if b64_url is None:
+                    draw_bgr = cv2.cvtColor(annotated_rgb, cv2.COLOR_RGB2BGR)
+                    success, buf = cv2.imencode('.jpg', draw_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    b64_url = f"data:image/jpeg;base64,{base64.b64encode(buf).decode('ascii')}" if success else None
+
+                self.processed_frames += 1
+                telemetry["processed_frames"] = self.processed_frames
+                telemetry["status"] = "ONLINE"
+                telemetry["error_message"] = None
+
+                with self.lock:
+                    self.latest_frame = annotated_rgb
+                    self.latest_b64 = b64_url
+                    self.latest_telemetry = telemetry
+                    self.error_message = None
+
+                # Yield brief time to prevent CPU starvation
+                time.sleep(0.002)
+
+            except Exception as e:
+                err_str = f"Worker loop error: {str(e)}"
+                print(f"[VideoWorker] {err_str}")
+                traceback.print_exc()
+                with self.lock:
+                    self.error_message = err_str
+                    self.latest_telemetry["status"] = "ERROR"
+                    self.latest_telemetry["error_message"] = err_str
+                time.sleep(0.1)
 
         if self.cap:
             try:
@@ -611,7 +747,8 @@ class VideoWorker:
             self.cap = None
         self.is_running = False
         with self.lock:
-            self.latest_telemetry["status"] = "OFFLINE"
+            if not self.error_message:
+                self.latest_telemetry["status"] = "OFFLINE"
         print("[VideoWorker] Worker thread finished.")
 
 

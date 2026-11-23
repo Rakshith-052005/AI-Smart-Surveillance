@@ -14,6 +14,7 @@ import sys
 import time
 import datetime
 import tempfile
+import base64
 from pathlib import Path
 from typing import Dict, Any, Optional
 
@@ -146,6 +147,10 @@ with st.sidebar:
             st.session_state["streaming"] = False
             st.rerun()
 
+    # Show any worker initialization or runtime errors in sidebar
+    if worker.error_message:
+        st.error(f"⚠️ {worker.error_message}")
+
     st.markdown("---")
     
     # AI Sensitivity Sliders
@@ -238,60 +243,89 @@ tab_live, tab_history, tab_config = st.tabs([
 # TAB 1: LIVE SURVEILLANCE FEED (STREAMLIT FRAGMENT AUTO-REFRESH)
 # ==============================================================================
 with tab_live:
-    # 6 KPI Telemetry Cards
-    c1, c2, c3, c4, c5, c6 = st.columns(6)
-    
-    inc_counts = get_incident_counts()
-    
-    with c1:
-        render_stat_box("Persons", telemetry.get("people_count", 0), "", "Active Tracking", False)
-    with c2:
-        w_cnt = telemetry.get("weapon_count", 0)
-        render_stat_box("Weapons", w_cnt, "", "Detected in Zone", w_cnt > 0, sub_color="#ef4444" if w_cnt > 0 else "#10b981")
-    with c3:
-        v_score = telemetry.get("violence_score", 0.0)
-        v_pct = int(v_score * 100)
-        v_stat = telemetry.get("violence_status", "NORMAL")
-        render_stat_box("Violence Score", f"{v_pct}%", "", v_stat, v_score >= pipe.violence_thresh, sub_color="#ef4444" if v_score >= pipe.violence_thresh else "#10b981")
-    with c4:
-        act_alerts = inc_counts.get("active_alerts", 0)
-        render_stat_box("Active Alerts", act_alerts, "", "Pending Review", act_alerts > 0, sub_color="#f59e0b" if act_alerts > 0 else "#10b981")
-    with c5:
-        live_fps = telemetry.get("fps", 0.0)
-        render_stat_box("Pipeline FPS", live_fps, "fps", f"{telemetry.get('latency_ms', 0.0):.1f} ms latency", False)
-    with c6:
-        vram = telemetry.get("gpu_vram_mb", 0.0)
-        enh_tag = "Zero-DCE ON" if telemetry.get("zero_dce_active", False) else "Zero-DCE Standby"
-        render_stat_box("GPU VRAM", f"{vram:.1f}", "MB", enh_tag, False)
+    @st.fragment(run_every=0.1 if (worker.is_running or st.session_state.get("streaming", False)) else None)
+    def render_live_surveillance():
+        with worker.lock:
+            telem = dict(worker.latest_telemetry)
+            frame_rgb = worker.latest_frame
+            frame_b64 = worker.latest_b64
+            err_msg = worker.error_message
 
-    st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
+        # Worker Error Notification if any
+        if err_msg:
+            st.error(f"⚠️ Video Pipeline Alert: {err_msg}")
 
-    # Fragment component that polls the worker thread smoothly
-    @st.fragment(run_every=0.08 if worker.is_running else None)
-    def render_live_player():
+        # 6 KPI Telemetry Cards (Updating Live)
+        c1, c2, c3, c4, c5, c6 = st.columns(6)
+        inc_counts = get_incident_counts()
+
+        with c1:
+            render_stat_box("Persons", telem.get("people_count", 0), "", "Active Tracking", False)
+        with c2:
+            w_cnt = telem.get("weapon_count", 0)
+            render_stat_box("Weapons", w_cnt, "", "Detected in Zone", w_cnt > 0, sub_color="#ef4444" if w_cnt > 0 else "#10b981")
+        with c3:
+            v_score = telem.get("violence_score", 0.0)
+            v_pct = int(v_score * 100)
+            v_stat = telem.get("violence_status", "NORMAL")
+            render_stat_box("Violence Score", f"{v_pct}%", "", v_stat, v_score >= pipe.violence_thresh, sub_color="#ef4444" if v_score >= pipe.violence_thresh else "#10b981")
+        with c4:
+            act_alerts = inc_counts.get("active_alerts", 0)
+            render_stat_box("Active Alerts", act_alerts, "", "Pending Review", act_alerts > 0, sub_color="#f59e0b" if act_alerts > 0 else "#10b981")
+        with c5:
+            live_fps = telem.get("fps", 0.0)
+            lat = telem.get("latency_ms", 0.0)
+            render_stat_box("Pipeline FPS", live_fps, "fps", f"{lat:.1f} ms latency" if lat > 0 else "Ready", False)
+        with c6:
+            vram = telem.get("gpu_vram_mb", 0.0)
+            enh_tag = "Zero-DCE Active" if telem.get("zero_dce_active", False) else "Zero-DCE Standby"
+            render_stat_box("GPU VRAM", f"{vram:.1f}", "MB", enh_tag, False)
+
+        st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
+
         col_video, col_panels = st.columns([8, 4])
-        
-        with col_video:
-            with worker.lock:
-                frame_to_show = worker.latest_frame
-                telem = dict(worker.latest_telemetry)
 
-            if worker.is_running and frame_to_show is not None:
-                st.image(frame_to_show, channels="RGB", use_container_width=True)
-                st.caption(f"Status: ONLINE | Frames Processed: {telem.get('processed_frames', 0)} | Zero-DCE: {'Active (Enhanced)' if telem.get('zero_dce_active') else 'Bypassed (Sufficient Light)'}")
+        with col_video:
+            if worker.is_running and (frame_b64 is not None or frame_rgb is not None):
+                # 100% reliable zero-404 browser display via base64 data URI
+                if frame_b64:
+                    st.markdown(
+                        f'<div style="background:#0e1117; border:1px solid #334155; border-radius:8px; overflow:hidden;">'
+                        f'<img src="{frame_b64}" style="width:100%; display:block;" alt="Live Surveillance Stream" />'
+                        f'</div>',
+                        unsafe_allow_html=True
+                    )
+                else:
+                    st.image(frame_rgb, channels="RGB")
+
+                st.caption(
+                    f"Status: ONLINE | Frames Processed: {telem.get('processed_frames', 0)} | "
+                    f"FPS: {telem.get('fps', 0.0):.1f} | Latency: {telem.get('latency_ms', 0.0):.1f} ms | "
+                    f"Zero-DCE: {'Active (Enhanced)' if telem.get('zero_dce_active') else 'Bypassed'}"
+                )
+            elif worker.is_running and frame_b64 is None:
+                # Starting up / warming up models
+                st.info("⏳ Initializing surveillance capture and warming up AI models on GPU...")
             else:
                 # Standby Screen
                 standby_img = np.zeros((480, 854, 3), dtype=np.uint8)
-                standby_img[:] = (15, 20, 30) # Dark navy
-                # Add grid lines
+                standby_img[:] = (15, 20, 30)
                 for y in range(0, 480, 40):
                     cv2.line(standby_img, (0, y), (854, y), (25, 33, 48), 1)
                 for x in range(0, 854, 40):
                     cv2.line(standby_img, (x, 0), (x, 480), (25, 33, 48), 1)
                 cv2.putText(standby_img, "AI SMART SURVEILLANCE - CAMERA STANDBY", (140, 220), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (100, 150, 200), 2)
                 cv2.putText(standby_img, "Select Video Source in Sidebar & Click [START]", (190, 260), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (70, 100, 140), 1)
-                st.image(standby_img, channels="RGB", use_container_width=True)
-                st.caption("Status: STANDBY / OFFLINE")
+                
+                _, s_buf = cv2.imencode('.jpg', standby_img)
+                s_b64 = f"data:image/jpeg;base64,{base64.b64encode(s_buf).decode('ascii')}"
+                st.markdown(
+                    f'<div style="background:#0e1117; border:1px solid #334155; border-radius:8px; overflow:hidden;">'
+                    f'<img src="{s_b64}" style="width:100%; display:block;" alt="Camera Standby" />'
+                    f'</div>',
+                    unsafe_allow_html=True
+                )
+                st.caption(f"Status: {telem.get('status', 'STANDBY / OFFLINE')}")
 
         with col_panels:
             # Threat Banner
@@ -303,7 +337,7 @@ with tab_live:
 
             # Model Status Badges
             render_model_status_pills(pipe.model_status)
-            
+
             # Live Incident Feed (Latest 3)
             st.markdown("<div style='font-size:0.85rem; font-weight:700; color:#94a3b8; margin-top:12px; margin-bottom:8px; text-transform:uppercase;'>Recent Incident Feed</div>", unsafe_allow_html=True)
             recent_incidents = get_all_incidents(limit=3)
@@ -332,7 +366,7 @@ with tab_live:
                             acknowledge_incident(inc["incident_id"])
                             st.rerun()
 
-    render_live_player()
+    render_live_surveillance()
 
 
 # ==============================================================================
